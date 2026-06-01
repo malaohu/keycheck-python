@@ -161,7 +161,6 @@ def query_activation_count(epid: str) -> Dict[str, Any]:
         
         if resp.status_code != 200:
             result["error_message"] = f"服务器返回错误状态码: {resp.status_code}"
-            save_cached_epid(epid, None, False, None, result["error_message"])
             return result
         
         # 解析响应
@@ -176,7 +175,6 @@ def query_activation_count(epid: str) -> Dict[str, Any]:
         
         if response_xml_elem is None:
             result["error_message"] = "无法解析服务器响应"
-            save_cached_epid(epid, None, False, None, result["error_message"])
             return result
         
         # 解码ResponseXml
@@ -222,21 +220,20 @@ def query_activation_count(epid: str) -> Dict[str, Any]:
                 result["error_message"] = "未找到激活次数信息"
                 
         # 成功完成一次完整的查询逻辑后，缓存到SQLite中
-        save_cached_epid(
-            epid,
-            result.get("remaining_count"),
-            result.get("is_blocked", False),
-            result.get("error_code"),
-            result.get("error_message")
-        )
+        if not result.get("error_message") and not result.get("error_code"):
+            save_cached_epid(
+                epid,
+                result.get("remaining_count"),
+                result.get("is_blocked", False),
+                result.get("error_code"),
+                result.get("error_message")
+            )
         
     except requests.RequestException as e:
         result["error_message"] = f"网络请求失败: {str(e)}"
-        save_cached_epid(epid, None, False, None, result["error_message"])
     except Exception as e:
         logger.error(f"查询激活次数失败: {str(e)}", exc_info=True)
         result["error_message"] = f"发生异常: {str(e)}"
-        save_cached_epid(epid, None, False, None, result["error_message"])
         
     return result
 
@@ -279,7 +276,9 @@ def query_by_product_key(product_key: str) -> Dict[str, Any]:
                 logger.info(f"使用缓存的EPID进行查询，跳过PidGenX验证: {cached_key['epid']}")
                 result["epid"] = cached_key["epid"]
                 result["product_name"] = cached_key.get("product_name")
+                result["description"] = cached_key.get("product_name")
                 result["license_type"] = cached_key.get("license_type")
+                result["sub_type"] = cached_key.get("sub_type", "")
                 
                 activation_result = query_activation_count(cached_key["epid"])
                 result.update(activation_result)
@@ -300,12 +299,15 @@ def query_by_product_key(product_key: str) -> Dict[str, Any]:
                                 product_key.upper(),
                                 check_result.ep_id,
                                 check_result.product_name,
-                                check_result.license_type
+                                check_result.license_type,
+                                check_result.part_num
                             )
                             
                             result["epid"] = check_result.ep_id
                             result["product_name"] = check_result.product_name
+                            result["description"] = check_result.product_name
                             result["license_type"] = check_result.license_type
+                            result["sub_type"] = check_result.part_num
                             
                             # 使用EPID查询激活次数
                             activation_result = query_activation_count(check_result.ep_id)
@@ -442,10 +444,15 @@ def query():
                 }
             }), 400
         
+        import datetime
+        bj_tz = datetime.timezone(datetime.timedelta(hours=8))
+        query_time = datetime.datetime.now(bj_tz).strftime('%d/%m/%Y %H:%M:%S (GMT+8)')
+        
         # 构建响应
         response = {
             "success": True,
-            "result": result
+            "result": result,
+            "time": query_time
         }
         
         # 添加摘要信息
@@ -558,20 +565,31 @@ def main():
             print("  EPID: 03612-03390-000-000000-03-2052-19041.0000-0592024")
             return
         
-        print(f"\n查询结果:")
+        import datetime
+        bj_tz = datetime.timezone(datetime.timedelta(hours=8))
+        query_time = datetime.datetime.now(bj_tz).strftime('%d/%m/%Y %H:%M:%S (GMT+8)')
+        
+        print(f"\nKey: {result.get('product_key', key)}")
+        if result.get('product_name'):
+            print(f"Description: {result['product_name']}")
+        if result.get('sub_type'):
+            print(f"SubType: {result['sub_type']}")
+        if result.get('license_type'):
+            print(f"LicenseType: {result['license_type']}")
+            
         if result.get('is_blocked'):
-            print("  状态: 已阻止")
-            print("  剩余次数: 0")
+            print("MAKCount: 0 (已阻止)")
         elif result.get('remaining_count') is not None:
-            print(f"  剩余激活次数: {result['remaining_count']}")
+            print(f"MAKCount: {result['remaining_count']}")
         elif result.get('error_code'):
-            print(f"  错误代码: {result['error_code']}")
-            print(f"  错误信息: {result.get('error_message')}")
+            print(f"MAKCount: Error ({result.get('error_code')} - {result.get('error_message')})")
         elif result.get('error_message'):
-            print(f"  错误: {result['error_message']}")
+            print(f"MAKCount: Error ({result['error_message']})")
+        
+        print(f"Time: {query_time}")
         
         if result.get('suggestion'):
-            print(f"\n{suggestion}")
+            print(f"\n{result.get('suggestion')}")
         return
     
     # 启动服务器

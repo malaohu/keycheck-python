@@ -158,7 +158,6 @@ def query_activation_count(epid: str) -> Dict[str, Any]:
         
         if resp.status_code != 200:
             result["error_message"] = f"服务器返回错误状态码: {resp.status_code}"
-            save_cached_epid(epid, None, False, None, result["error_message"])
             return result
         
         # 解析响应
@@ -173,7 +172,6 @@ def query_activation_count(epid: str) -> Dict[str, Any]:
         
         if response_xml_elem is None:
             result["error_message"] = "无法解析服务器响应"
-            save_cached_epid(epid, None, False, None, result["error_message"])
             return result
         
         # 解码ResponseXml
@@ -219,21 +217,20 @@ def query_activation_count(epid: str) -> Dict[str, Any]:
                 result["error_message"] = "未找到激活次数信息"
                 
         # 成功完成一次完整的查询逻辑后，缓存到SQLite中
-        save_cached_epid(
-            epid,
-            result.get("remaining_count"),
-            result.get("is_blocked", False),
-            result.get("error_code"),
-            result.get("error_message")
-        )
+        if not result.get("error_message") and not result.get("error_code"):
+            save_cached_epid(
+                epid,
+                result.get("remaining_count"),
+                result.get("is_blocked", False),
+                result.get("error_code"),
+                result.get("error_message")
+            )
         
     except requests.RequestException as e:
         result["error_message"] = f"网络请求失败: {str(e)}"
-        save_cached_epid(epid, None, False, None, result["error_message"])
     except Exception as e:
         logger.error(f"查询激活次数失败: {str(e)}", exc_info=True)
         result["error_message"] = f"发生异常: {str(e)}"
-        save_cached_epid(epid, None, False, None, result["error_message"])
         
     return result
 

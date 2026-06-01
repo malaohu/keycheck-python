@@ -20,6 +20,7 @@ def init_db():
         product_key TEXT PRIMARY KEY,
         epid TEXT,
         product_name TEXT,
+        sub_type TEXT,
         license_type TEXT,
         update_time TIMESTAMP
     )
@@ -54,17 +55,23 @@ def get_cached_key(product_key: str) -> Optional[Dict[str, Any]]:
         return dict(row)
     return None
 
-def save_cached_key(product_key: str, epid: str, product_name: str = None, license_type: str = None):
+def save_cached_key(product_key: str, epid: str, product_name: str = None, license_type: str = None, sub_type: str = None):
     """保存密钥信息到缓存"""
     conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
     
+    # 如果表没有 sub_type 列，尝试添加
+    try:
+        cursor.execute('ALTER TABLE key_cache ADD COLUMN sub_type TEXT')
+    except sqlite3.OperationalError:
+        pass
+        
     now = datetime.datetime.now()
     cursor.execute('''
     INSERT OR REPLACE INTO key_cache 
-    (product_key, epid, product_name, license_type, update_time) 
-    VALUES (?, ?, ?, ?, ?)
-    ''', (product_key, epid, product_name, license_type, now))
+    (product_key, epid, product_name, license_type, sub_type, update_time) 
+    VALUES (?, ?, ?, ?, ?, ?)
+    ''', (product_key, epid, product_name, license_type, sub_type, now))
     
     conn.commit()
     conn.close()
